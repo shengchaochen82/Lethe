@@ -295,7 +295,7 @@ Selected with `-algo`. Each method is a class in `system/flcore/unlearning/`, gr
 | | `FedUnlearnFUSED` | overwrite through sparse adapters | ● | last round |
 | **Projection** | `FedUnlearnFedCARE` | conflict-aware projection of the forget gradient | ● | |
 
-Every method recovers on the retained clients. `FedUnlearnPrune` applies to class requests and `FedEraser` to client requests.
+Every method recovers on the retained clients. `FedUnlearnPrune` applies to class requests and `FedEraser` to client requests. To plug in your own method, see [Adding a New Method](#-adding-a-new-method).
 
 <details>
 <summary><b>Further baselines</b></summary>
@@ -432,7 +432,57 @@ Lethe/
 └── experiments/                     runnable scripts, dataset builder, result collector
 ```
 
-To add a method, subclass `UnlearnServer`, implement `unlearn()`, and add the class to `METHODS` in `system/flcore/unlearning/__init__.py`.
+## 🔧 Adding a New Method
+
+A method is one class with one function, added in three steps.
+
+**1. Write the class** in `system/flcore/unlearning/mymethod.py`
+
+```python
+from flcore.unlearning.base import UnlearnServer
+
+
+class FedUnlearnMyMethod(UnlearnServer):
+    def unlearn(self):
+        def erase(client):
+            client.unlearn_grad_ascent(self.unlearn_epochs, 0.5 * self.unlearn_lr)
+
+        self._erase_and_recover(erase)
+```
+
+This example runs gradient ascent at half the learning rate on every client that holds forget data, aggregates the result, and recovers on the retained clients.
+
+**2. Register it** in `system/flcore/unlearning/__init__.py`
+
+```python
+from flcore.unlearning.mymethod import FedUnlearnMyMethod
+
+METHODS = {cls.__name__: cls for cls in (
+    ...,
+    FedUnlearnMyMethod,
+)}
+```
+
+**3. Run it** like any other method
+
+```bash
+python main.py -data bloodmnist -ncl 8 -nc 20 -m CNN -ptr 150 -lbs 64 -ls 1 -lr 0.005 \
+               -algo FedUnlearnMyMethod -ug client -ufc 0 -ue 5 -rr 5 -crr
+```
+
+Pre-training, the retrain reference, evaluation, and the JSON report come from `UnlearnServer`. Inside `unlearn()` the following are available:
+
+| Name | Meaning |
+|---|---|
+| `self.pre_model` | the shared pre-trained model |
+| `self.global_model` | the model that is evaluated when `unlearn()` returns |
+| `self.clients` | all clients |
+| `self.retain_clients()` | clients that still hold retained data |
+| `self._forget_holders()` | clients that hold forget data |
+| `self.spec` | the forgetting request, with `granularity`, `forget_clients`, `forget_classes`, `sample_ratio` |
+| `self.unlearn_epochs`, `self.unlearn_lr`, `self.recovery_rounds` | the values of `-ue`, `-ulr`, `-rr` |
+| `self._fedavg_retain(rounds, clients)` | FedAvg rounds on retained data, used for recovery |
+| `self._erase_and_recover(erase_fn)` | apply `erase_fn` to every forget holder, aggregate, then recover |
 
 ## 🙏 Acknowledgements
 
@@ -443,11 +493,14 @@ Lethe is built on open medical-imaging datasets. We thank the creators and maint
 If Lethe is useful in your research, please cite the paper.
 
 ```bibtex
-@inproceedings{chen2027lethe,
-  title     = {Lethe: How Hard Is It to Forget? A Benchmark for Federated Unlearning in Medical Imaging},
-  author    = {Chen, Shengchao and Shu, Ting},
-  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
-  year      = {2027}
+@misc{chen2026lethehardforgetbenchmark,
+      title={Lethe: How Hard Is It to Forget? A Benchmark for Federated Unlearning in Medical Imaging},
+      author={Shengchao Chen and Ting Shu},
+      year={2026},
+      eprint={2608.01094},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2608.01094},
 }
 ```
 
