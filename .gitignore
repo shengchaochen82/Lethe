@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# run artefacts
+results/
+system/models/
+system/items/
+
+# generated partitions and raw data
+dataset/*/
+!dataset/utils/
